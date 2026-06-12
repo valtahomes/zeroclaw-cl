@@ -4,11 +4,13 @@ import { Send, Square, Bot, User, AlertCircle, Copy, Check, X, Trash2, Minimize2
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { AgentProvider, useAgent, type ChatMessage } from '@/contexts/AgentContext';
-import { useDraft } from '@/hooks/useDraft';
-import { t } from '@/lib/i18n';
-
+import SessionSidebar from '@/components/SessionSidebar';
 import ToolCallCard from '@/components/ToolCallCard';
 import ApprovalBanner from '@/components/ApprovalBanner';
+import { useDraft } from '@/hooks/useDraft';
+import { useSessionManager } from '@/hooks/useSessionManager';
+import { t } from '@/lib/i18n';
+import { sessionStore } from '@/lib/sessionStore';
 
 const DRAFT_KEY_PREFIX = 'agent-chat';
 
@@ -23,14 +25,50 @@ export default function AgentChat() {
   if (!alias) {
     return <Navigate to="/agents" replace />;
   }
+  return <AgentWorkspace agentAlias={alias} />;
+}
+
+function AgentWorkspace({ agentAlias }: { agentAlias: string }) {
+  const { sessions, activeSessionId, newChat, selectSession, deleteSession } =
+    useSessionManager(agentAlias);
+
   return (
-    <AgentProvider key={alias} agentAlias={alias}>
-      <AgentChatInner agentAlias={alias} />
-    </AgentProvider>
+    <div translate="no" className="notranslate flex h-[calc(100vh-3.5rem)]">
+      <SessionSidebar
+        sessions={sessions}
+        activeSessionId={activeSessionId}
+        onSelectSession={selectSession}
+        onNewChat={newChat}
+        onDeleteSession={deleteSession}
+      />
+      <div className="min-w-0 flex-1">
+        <AgentProvider
+          key={`${agentAlias}:${activeSessionId ?? 'draft'}`}
+          agentAlias={agentAlias}
+          sessionId={activeSessionId ?? undefined}
+        >
+          <AgentChatInner
+            agentAlias={agentAlias}
+            hasActiveSession={activeSessionId !== null}
+            onFirstMessage={(text) => {
+              if (activeSessionId) sessionStore.touch(agentAlias, activeSessionId, text);
+            }}
+          />
+        </AgentProvider>
+      </div>
+    </div>
   );
 }
 
-function AgentChatInner({ agentAlias }: { agentAlias: string }) {
+function AgentChatInner({
+  agentAlias,
+  hasActiveSession,
+  onFirstMessage,
+}: {
+  agentAlias: string;
+  hasActiveSession: boolean;
+  onFirstMessage?: (text: string) => void;
+}) {
   const {
     messages,
     sendMessage,
@@ -97,8 +135,9 @@ function AgentChatInner({ agentAlias }: { agentAlias: string }) {
 
   const handleSend = () => {
     const trimmed = input.trim();
-    if (!trimmed || !connected) return;
+    if (!trimmed || !connected || !hasActiveSession) return;
 
+    onFirstMessage?.(trimmed);
     sendMessage(trimmed);
     setInput('');
     clearDraft();
@@ -218,7 +257,7 @@ function AgentChatInner({ agentAlias }: { agentAlias: string }) {
        Hoisting the opt-out to the outermost container covers all of them
        with a single ancestor. Static UI chrome here localizes through
        t() i18n, so losing browser translation on it is intentional. */
-    <div translate="no" className="notranslate flex flex-col h-[calc(100vh-3.5rem)]">
+    <div className="flex h-full flex-col">
       {/* Header with model selector */}
       <div className="flex items-center justify-between px-4 py-2 border-b" style={{ borderColor: 'var(--pc-border)', background: 'var(--pc-bg-surface)' }}>
         <div className="flex items-center gap-2">
@@ -411,12 +450,14 @@ function AgentChatInner({ agentAlias }: { agentAlias: string }) {
             onKeyDown={handleKeyDown}
             onCompositionStart={() => { isComposingRef.current = true; }}
             onCompositionEnd={() => { isComposingRef.current = false; }}
-            placeholder={!connected
-              ? t('agent.connecting')
-              : typing
-                ? t('agent.running')
-                : t('agent.type_message')}
-            disabled={!connected || typing}
+            placeholder={!hasActiveSession
+              ? t('agent.session_select_or_new')
+              : !connected
+                ? t('agent.connecting')
+                : typing
+                  ? t('agent.running')
+                  : t('agent.type_message')}
+            disabled={!hasActiveSession || !connected || typing}
             className="input-electric flex-1 px-4 text-sm resize-none disabled:opacity-40"
             style={{ minHeight: '44px', maxHeight: '200px', paddingTop: '10px', paddingBottom: '10px' }}
           />
@@ -435,7 +476,7 @@ function AgentChatInner({ agentAlias }: { agentAlias: string }) {
             <button
               type='button'
               onClick={handleSend}
-              disabled={!connected || !input.trim()}
+              disabled={!hasActiveSession || !connected || !input.trim()}
               className="btn-electric flex-shrink-0 rounded-2xl flex items-center justify-center"
               style={{ color: 'white', width: '40px', height: '40px' }}
             >

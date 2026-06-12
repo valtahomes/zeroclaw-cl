@@ -12,6 +12,8 @@ export type WsErrorHandler = (ev: Event) => void;
 export interface WebSocketClientOptions {
   /** Agent alias to bind this socket to (required by the gateway). */
   agentAlias: string;
+  /** Explicit session ID for this socket. Defaults to the alias-scoped session. */
+  sessionId?: string;
   /** Base URL override. Defaults to current host with ws(s) protocol. */
   baseUrl?: string;
   /** Delay in ms before attempting reconnect. Doubles on each failure up to maxReconnectDelay. */
@@ -52,6 +54,7 @@ export class WebSocketClient {
   public onError: WsErrorHandler | null = null;
 
   private readonly agentAlias: string;
+  private readonly sessionId?: string;
   private readonly baseUrl: string;
   private readonly reconnectDelay: number;
   private readonly maxReconnectDelay: number;
@@ -59,6 +62,7 @@ export class WebSocketClient {
 
   constructor(options: WebSocketClientOptions) {
     this.agentAlias = options.agentAlias;
+    this.sessionId = options.sessionId;
     let defaultBase: string;
     if (isTauri() && apiOrigin) {
       // In Tauri, derive ws URL from the gateway origin.
@@ -80,7 +84,7 @@ export class WebSocketClient {
     this.clearReconnectTimer();
 
     const token = getToken();
-    const sessionId = getOrCreateSessionId(this.agentAlias);
+    const sessionId = this.sessionId ?? getOrCreateSessionId(this.agentAlias);
     const params = new URLSearchParams();
     if (token) params.set('token', token);
     params.set('session_id', sessionId);

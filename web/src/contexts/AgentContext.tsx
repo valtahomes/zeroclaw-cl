@@ -79,11 +79,13 @@ export interface AgentProviderProps {
   /** Configured agent alias this provider is bound to. The WebSocket
    * connection, session ID, and chat history are all scoped to this alias. */
   agentAlias: string;
+  /** Explicit session ID. Defaults to the alias-scoped session. */
+  sessionId?: string;
   children: React.ReactNode;
 }
 
-export function AgentProvider({ agentAlias, children }: AgentProviderProps) {
-  const sessionIdRef = useRef(getOrCreateSessionId(agentAlias));
+export function AgentProvider({ agentAlias, sessionId, children }: AgentProviderProps) {
+  const sessionIdRef = useRef(sessionId ?? getOrCreateSessionId(agentAlias));
   const [messages, setMessages] = useState<ChatMessage[]>(() => {
     const persisted = loadChatHistory(sessionIdRef.current);
     return persisted.length > 0 ? persistedToUiMessages(persisted) : [];
@@ -455,7 +457,7 @@ export function AgentProvider({ agentAlias, children }: AgentProviderProps) {
   // WebSocket bound to the configured agent. Re-keys (via the outer
   // <AgentProvider key={alias}>) when the alias changes.
   useEffect(() => {
-    const ws = new WebSocketClient({ agentAlias });
+    const ws = new WebSocketClient({ agentAlias, sessionId: sessionIdRef.current });
     attachSocketCallbacks(ws);
     ws.connect();
     wsRef.current = ws;
@@ -603,7 +605,7 @@ export function AgentProvider({ agentAlias, children }: AgentProviderProps) {
         oldWs.disconnect();
       }
 
-      const ws = new WebSocketClient({ agentAlias });
+      const ws = new WebSocketClient({ agentAlias, sessionId: sessionIdRef.current });
       attachSocketCallbacks(ws);
       ws.connect();
       wsRef.current = ws;
@@ -671,7 +673,7 @@ export function AgentProvider({ agentAlias, children }: AgentProviderProps) {
         oldWs.onMessage = null;
         oldWs.disconnect();
 
-        const ws = new WebSocketClient({ agentAlias });
+        const ws = new WebSocketClient({ agentAlias, sessionId: sessionIdRef.current });
         attachSocketCallbacks(ws);
         ws.connect();
         wsRef.current = ws;
